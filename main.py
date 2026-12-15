@@ -1,40 +1,44 @@
-from fastapi import FastAPI
+from fastapi import FastAPI,Query
+from pydantic import BaseModel, Field
 
-# Create an FastAPI application object
-app  = FastAPI()
-
-# Get API
-@app.get("/")
-def home():
-    return {"message": "Welcome to AI Engineer"}
-
-@app.get("/about")
-def about():
-    return {"name": "Asim",
-        "role": "AI Engineer"
-        }
-
-@app.get("/skills")
-def skills():
-    return {"skill": ["Python","Machine Learning","FastAPI"]}
-
-@app.get("/student")
-def student():
-    return {"name":"Asim", "course":"BTech CSE", "year":3}
+app = FastAPI()
 
 
-# Post API
-@app.post("/greet")   
-def greet(data: dict):
-    name = data["name"]
+class product(BaseModel):
+    name: str
+    price: float = Field(gt=0)
 
+
+@app.put("/products/{product_id}")
+def update_product(product_id: int, notify: bool, data: product):
     return {
-        "message": f"Hello {name}"
-        }
+        "product_id": product_id,
+        "notify": notify,
+        "name": data.name,
+        "price": data.price,
+    }
 
-@app.post("/add")
-def add(data : dict):
-    num1 = data["num1"]
-    num2 = data["num2"]
 
-    return {"result": num1+num2}
+# Order API
+
+
+class OrderData(BaseModel):
+    customer_name: str
+    quantity: int = Field(ge=1)
+    price: float = Field(gt=0)
+
+
+@app.post("/orders/{order_id}")
+def order_details(order_id: int, data: OrderData, urgent: bool = False):
+    return {
+        "order_id": order_id,
+        "urgent": urgent,
+        "customer_name": data.customer_name,
+        "quantity": data.quantity,
+        "price": data.price,
+    }
+
+
+@app.patch("/products/{product_id}")
+def update_price(product_id: int, new_price: float = Query(gt=0)):
+    return {"product_id": product_id, "new_price": new_price}
