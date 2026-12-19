@@ -1,5 +1,8 @@
 from fastapi import APIRouter, status, HTTPException, Depends
 from pydantic import BaseModel
+from sqlalchemy.orm import Session
+from database.database import get_db
+import models
 
 router = APIRouter(
     prefix= "/students",
@@ -13,7 +16,9 @@ class Student(BaseModel):
 
 students = {}
 
-def verify_student(student_id: int):
+def verify_student(student_id: int, db: Session = Depends(get_db)):
+
+    student = db.get(models.Student, student_id)
     if student_id not in students:
         raise HTTPException(
             status_code=404,
@@ -46,20 +51,28 @@ def student_profile(data: dict = Depends(verify_student)):
     "/{student_id}",
     status_code=status.HTTP_201_CREATED
 )
-def create_student(student_id: int, data: Student):
+def create_student(student_id: int, 
+                   data: Student, db: Session = Depends(get_db)):
 
-    if student_id in students:
+    existing_student = db.get(models.Student, student_id)
+    if existing_student is not  None:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="Student ID already exists"
         )
 
-    students[student_id] = data.model_dump()
+    new_student = models.Student(
+        student_id = student_id,
+        name = data.name,
+        course = data.course,
+        age = data.age
+    )
 
-    return {
-        "message": "Successfully created",
-        "student_id": student_id
-    }
+    db.add(new_student)
+    db.commit()
+    db.refresh(new_student)
+
+    return new_student
 
 # Retrieve 
 class StudentResponse(BaseModel):
@@ -71,41 +84,46 @@ class StudentResponse(BaseModel):
 @router.get(
     "/{student_id}",
     response_model=StudentResponse,
-    status_code=status.HTTP_200_OK
+    status_code=status.HTTP_200_OK,
+    
 )
-def get_student(student_id: int):
+def get_student(student_id: int, db: Session = Depends(get_db)):
 
-    if student_id not in students:
+    student = db.get(models.Student, student_id)
+    if student is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Student not found"
         )
 
-    return {
-        "student_id": student_id,
-        **students[student_id]
-    }
-
+    return student
 
 # replace 
 
 @router.put(
     "/{student_id}",
+    response_model=  StudentResponse,
     status_code=status.HTTP_200_OK
 )
-def update_student(student_id: int, data: Student):
-
-    if student_id not in students:
+def update_student(student_id: int, 
+                   data: Student,
+                   db:Session = Depends(get_db)
+                   ):
+    student = db.get(models.Student, student_id)
+    if student is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Student does not exist"
         )
 
-    students[student_id] = data.model_dump()
+    student.name = data.name,
+    student.age = data.age,
+    student.course = data.course
 
-    return {
-        "message": "Student updated successfully"
-    }
+    db.commit()
+    db.refresh(student)
+
+    return student
 
 # Update
 class StudentUpdate(BaseModel):
@@ -115,24 +133,36 @@ class StudentUpdate(BaseModel):
 
 @router.patch(
     "/{student_id}",
-    status_code=status.HTTP_200_OK
+    status_code=status.HTTP_200_OK,
+    response_model= StudentResponse
 )
 
-def patch_student(student_id: int, data: StudentUpdate):
+def patch_student(student_id: int, 
+                  data: StudentUpdate,
+                  db:Session = Depends(get_db)
+                  ):
 
-    if student_id not in students:
+    student = db.get(models.Student, student_id)
+    if student is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Student does not exist"
         )
 
-    students[student_id].update(
-        data.model_dump(exclude_unset=True)
-    )
+    update_data = data.model_dump(exclude_unset=True)
 
-    return {
-        "message": "Student updated successfully"
-    }
+    for key, value in update_data.items():
+        if value is None:
+            raise HTTPException(
+                status_code=422,
+                detail = f"{key} cannot be null"
+            )
+        setattr(student, key, value)
+
+    db.commit()
+    db.refresh(student)
+
+    return student
 
 
 # Delete
@@ -140,15 +170,16 @@ def patch_student(student_id: int, data: StudentUpdate):
     "/{student_id}",
     status_code=status.HTTP_200_OK
 )
-def delete_student(student_id: int):
+def delete_student(student_id: int, db: Session = Depends(get_db)):
 
-    if student_id not in students:
+    student = db.get(models.Student, student_id)
+    if student is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Student does not exist"
         )
-
-    students.pop(student_id)
+    db.delete(student)
+    db.commit()
 
     return {
         "message": f"Student {student_id} deleted successfully"
