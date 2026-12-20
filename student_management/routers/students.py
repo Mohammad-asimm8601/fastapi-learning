@@ -19,20 +19,20 @@ students = {}
 def verify_student(student_id: int, db: Session = Depends(get_db)):
 
     student = db.get(models.Student, student_id)
-    if student_id not in students:
+    if student is None:
         raise HTTPException(
             status_code=404,
             detail="Student not found"
         )
 
-    return students[student_id]
+    return student
 
 def check_account_status():
     return "Active"
 
 @router.get("/{student_id}/dashboard")
 def student_dashboard(
-    student : dict = Depends(verify_student), 
+    student : models.Student = Depends(verify_student), 
     status: str = Depends(check_account_status)
     ):
     return{
@@ -40,11 +40,6 @@ def student_dashboard(
         "status": status
     }
 
-
-
-@router.get("/{student_id}/profile")
-def student_profile(data: dict = Depends(verify_student)):
-    return data
 
 # Create
 @router.post(
@@ -116,8 +111,8 @@ def update_student(student_id: int,
             detail="Student does not exist"
         )
 
-    student.name = data.name,
-    student.age = data.age,
+    student.name = data.name
+    student.age = data.age
     student.course = data.course
 
     db.commit()
