@@ -3,6 +3,6 @@ from routers import students
 from database.database import Base, engine
 
 app = FastAPI()
-Base.metadata.create_all(bind=engine)
+# Base.metadata.create_all(bind=engine)
 
 app.include_router(students.router)
