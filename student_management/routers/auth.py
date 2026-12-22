@@ -1,9 +1,10 @@
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
-from sqlalchemy import Select, or_
+from sqlalchemy import select, or_
+from sqlalchemy.exc import IntegrityError
 from pydantic import BaseModel, Field, EmailStr
 from database.database import get_db
-from security import hash_password
+from security import hash_password, verify_password, create_access_token
 import models
 
 router = APIRouter(
@@ -35,7 +36,7 @@ def user_register(
     db: Session = Depends(get_db)
 ):
     existing_user = db.scalar(
-        Select(models.user).where(
+        select(models.User).where(
             or_(
                 models.User.email == data.email,
                 models.User.username == data.username
@@ -47,4 +48,79 @@ def user_register(
             status_code=status.HTTP_409_CONFLICT,
             detail= "Username or email already registered"
         )
+
+    hashed_pass = hash_password(data.password)
+
+    new_user = models.User(
+        username = data.username,
+        email = data.email,
+        hashed_password = hashed_pass
+    )
+    try:
+        db.add(new_user)
+        db.commit()
+    except IntegrityError as e:
+        db.rollback()
+
+        if getattr(e.orig, "sqlstate", None) == "23505":
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Username or email already registered"
+            ) from e
+
+        raise
+
+    db.refresh(new_user)
+    return new_user
+
+
+class UserLogin(BaseModel):
+    email: EmailStr
+    password:str
+
+class TokenResponse(BaseModel):
+    access_token: str
+    token_type: str
+
+
+@router.post(
+    "/login",
+    response_model=TokenResponse,
+    status_code=status.HTTP_200_OK
+)
+def login_user(
+    data: UserLogin,
+    db: Session = Depends(get_db)
+):
+    user = db.scalar(
+        select(models.User).where(
+            models.User.email == data.email
+        )
+    )
+
+    if user is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail = "Invalid email or password"
+        )
+
+    verify_pass = verify_password(data.password, user.hashed_password)
+
+    if not verify_pass or not user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail = "Invalid email or password"
+        )
+
+    access_token = create_access_token(user.user_id)
+
+    return {
+        "access_token": access_token,
+        "token_type": "bearer"
+    }
+
+
+
+
+    
 
