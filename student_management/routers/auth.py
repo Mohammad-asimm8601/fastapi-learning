@@ -6,6 +6,8 @@ from pydantic import BaseModel, Field, EmailStr
 from database.database import get_db
 from security import hash_password, verify_password, create_access_token
 import models
+from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+from security import verify_access_token
 
 router = APIRouter(
     prefix = "/auth",
@@ -119,8 +121,37 @@ def login_user(
         "token_type": "bearer"
     }
 
+bearer_scheme = HTTPBearer()
+
+def get_current_user(
+    credentials: HTTPAuthorizationCredentials = Depends(bearer_scheme),
+    db: Session = Depends(get_db)
+):
+    token = credentials.credentials
+
+    user_id = verify_access_token(token)
+
+    user = db.get(models.User, user_id)
+
+    if user is None or not user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid credentials",
+            headers={"WWW-Authenticate": "Bearer"}
+        )
+
+    return user
 
 
+@router.get(
+    "/me",
+    response_model=UserResponse,
+    status_code=status.HTTP_200_OK
+)
+def get_profile(
+    current_user: models.User = Depends(get_current_user)
+):
+    return current_user
 
     
 
