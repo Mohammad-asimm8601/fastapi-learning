@@ -1,7 +1,10 @@
-from fastapi import APIRouter, UploadFile, File, HTTPException, status
+from fastapi import APIRouter, UploadFile, File, HTTPException, status, Depends
 import uuid, anyio
 from pathlib import Path
 from fastapi.responses import FileResponse
+from routers.auth import get_current_user
+import models
+
 
 
 UPLOAD_DIR = Path(__file__).resolve().parent.parent / "uploads"
@@ -22,11 +25,23 @@ ALLOWED_TYPES = {
 MAX_FILE_SIZE = 5 * 1024 * 1024
 CHUNK_SIZE = 1024 * 1024
 
+def get_user_directory(
+        current_users : models.User = Depends(get_current_user)
+) -> Path:
+    user_dir = UPLOAD_DIR / str(current_users.user_id)
+
+    user_dir.mkdir(parents=True, exist_ok=True)
+
+    return user_dir
+
 @router.post(
         "/upload",
         status_code=status.HTTP_200_OK
         )
-async def upload_file(file: UploadFile = File()):
+async def upload_file(
+    file: UploadFile = File(),
+    user_dir : Path = Depends(get_user_directory)
+):
 
     if file.content_type not in ALLOWED_TYPES:
         raise HTTPException(
@@ -56,7 +71,7 @@ async def upload_file(file: UploadFile = File()):
     extension = ALLOWED_TYPES[file.content_type]
     unique_filename = f"{uuid.uuid4()}{extension}"
 
-    file_path = UPLOAD_DIR / unique_filename
+    file_path = user_dir / unique_filename
 
     with open(file_path, "xb") as output:
         while True:
@@ -81,7 +96,8 @@ async def upload_file(file: UploadFile = File()):
     status_code=status.HTTP_200_OK
 )
 async def upload_multiple_files(
-    files: list[UploadFile] = File(...)
+    files: list[UploadFile] = File(...),
+    user_dir : Path = Depends(get_user_directory)
 ):
     if len(files) > 5:
         raise HTTPException(
@@ -132,7 +148,7 @@ async def upload_multiple_files(
 
             unique_filename = f"{uuid.uuid4()}{extension}"
 
-            file_path = UPLOAD_DIR / unique_filename
+            file_path = user_dir / unique_filename
 
             async with await anyio.open_file(
                 file_path, "xb"
@@ -166,7 +182,10 @@ async def upload_multiple_files(
 
 
 @router.get("/download/{filename}")
-async def download_file(filename: str):
+async def download_file(
+    filename: str,
+    user_dir: Path = Depends(get_user_directory)
+):
 
     file = Path(filename)
 
@@ -188,9 +207,9 @@ async def download_file(filename: str):
             detail="Invalid filename"
         )
 
-    file_path = (UPLOAD_DIR / filename).resolve()
+    file_path = (user_dir / filename).resolve()
 
-    if file_path.parent != UPLOAD_DIR.resolve():
+    if file_path.parent != user_dir.resolve():
         raise HTTPException(
             status_code=403,
             detail="Access denied"
